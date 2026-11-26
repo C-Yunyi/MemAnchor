@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MemAnchor — Interactive Results</title>
+<!--
+  Interactive results viewer. No external resources, fonts or tracking.
+  Edit GROUPS and EXAMPLES in the <script> at the bottom to add examples.
+  Videos: ./videos/*.mp4 (H.264). The three methods of one example must start at the same frame.
+-->
+<style>
+  :root{
+    --bg:#faf7fc; --panel:#ffffff; --panel2:#f3ecf8; --line:#e6dcef; --fg:#24152f; --muted:#7a6a88;
+    --glass:rgba(255,255,255,.88); --ytext:#9a6400; --canvas:#fdfbff; --hover:#ece2f4; --pin:#24152f; --on-time:#ffffff;
+    --p:#900ea2; --p2:#b0457d; --o:#dc8e4c; --y:#f7bc2d;
+    --time:linear-gradient(90deg,#900ea2,#b0457d 45%,#dc8e4c 75%,#f7bc2d);
+    --gt:#e9e3f5; --gim:#ff9db0; --ours:#f7bc2d;
+    --hist:#e3d5ee; --gen:#f1ebf6; --mark:#e0a000; --rev:#8e2bc9;
+  }
+  [data-theme="dark"]{
+    --bg:#150d22; --panel:#1e1430; --panel2:#2a1d42; --line:#3a2b56; --fg:#f3eefb; --muted:#b4a6cc;
+    --glass:rgba(30,20,48,.92); --ytext:#f7bc2d; --canvas:#120a1d; --hover:#352650; --pin:#ffffff; --on-time:#1a0f28;
+    --hist:#3d2f57; --gen:#2a1f3f; --mark:#f7bc2d; --rev:#c46bff;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:radial-gradient(1100px 560px at 90% -12%,rgba(144,14,162,.13),transparent 60%),radial-gradient(900px 520px at 100% 112%,rgba(247,188,45,.18),transparent 60%),var(--bg);background-attachment:fixed;color:var(--fg);
+    font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif}
+  button{font:inherit;color:inherit}
+  .app{display:grid;grid-template-columns:270px 1fr;height:100vh}
+
+  /* ---------- sidebar ---------- */
+  aside{background:var(--glass);border-right:1px solid var(--line);overflow-y:auto;display:flex;flex-direction:column}
+  .brand{padding:22px 20px 16px;border-bottom:1px solid var(--line);position:relative}
+  .brand::before{content:"";position:absolute;left:0;right:0;top:0;height:4px;background:var(--time)}
+  .brand h1{font-size:19px;margin:0 0 4px;letter-spacing:-.01em}
+  .brand p{margin:0;font-size:12.5px;color:var(--muted);line-height:1.45}
+  .brand .anon{display:inline-block;margin-top:10px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;
+    color:var(--ytext);border:1px solid rgba(224,160,0,.5);background:rgba(247,188,45,.08);border-radius:4px;padding:2px 7px}
+  .navgrp{padding:14px 12px 4px}
+  .navgrp h2{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);margin:0 8px 6px}
+  .navitem{display:block;width:100%;text-align:left;background:none;border:0;border-radius:8px;padding:8px 10px;cursor:pointer;
+    color:var(--fg)}
+  .navitem small{display:block;color:var(--muted);font-size:12px;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .navitem:hover{background:var(--panel2)}
+  .navitem.on{background:var(--panel2);box-shadow:inset 3px 0 0 var(--y)}
+  .about{margin-top:auto;padding:16px 20px 20px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
+  .about kbd{font:11px ui-monospace,Menlo,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;color:var(--fg)}
+
+  /* ---------- main ---------- */
+  main{overflow-y:auto;padding:26px 32px 40px}
+  .head{display:flex;justify-content:space-between;align-items:flex-end;gap:20px;flex-wrap:wrap;margin-bottom:16px}
+  .head .kicker{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted)}
+  .head h2{margin:2px 0 4px;font-size:26px;letter-spacing:-.01em}
+  .head p{margin:0;color:var(--muted);max-width:760px}
+  .modes{display:flex;background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:3px}
+  .modes button{border:0;background:none;padding:6px 12px;border-radius:7px;cursor:pointer;color:var(--muted);font-size:13.5px}
+  .modes button.on{background:var(--panel2);color:var(--ytext);font-weight:600}
+
+  /* side-by-side */
+  .stage{position:relative}
+  .sbs{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;max-width:max(560px,min(1240px,calc((100vh - 400px) * 16 / 9 + 10px)));margin:0 auto}
+  .stage.row .sbs{grid-template-columns:repeat(4,1fr);max-width:none}
+  .sbs.n3{grid-template-columns:repeat(3,1fr);max-width:none}
+  .stage.row .sbs.n3{grid-template-columns:repeat(3,1fr)}
+  .tile.traj{background:var(--canvas)}
+  .tile.cloud3d{background:#f3ecf8}
+  .tile.cloud3d video{object-fit:contain;background:#f3ecf8}
+  .lbl.cloud3d{color:#fff}
+  .tile.traj canvas{display:block;width:100%;aspect-ratio:16/9}
+  .lbl.traj{color:var(--y)}
+  .tile{position:relative;border-radius:10px;overflow:hidden;background:#000;border:1px solid var(--line);box-shadow:0 1px 3px rgba(60,20,90,.08)}
+  .tile.ours{border-color:var(--ours);box-shadow:0 0 0 1px var(--ours),0 0 24px rgba(247,188,45,.18)}
+  .tile video{display:block;width:100%;aspect-ratio:16/9;cursor:pointer}
+  .tile .lbl{position:absolute;left:10px;top:9px;font-size:12px;font-weight:700;padding:3px 9px;border-radius:5px;
+    background:rgba(0,0,0,.6);backdrop-filter:blur(3px)}
+  .lbl.gt{color:var(--gt)} .lbl.gim{color:var(--gim)} .lbl.ours{color:var(--ours)}
+  .phase{position:absolute;right:10px;top:9px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;
+    padding:3px 8px;border-radius:5px;background:rgba(0,0,0,.6)}
+  .phase.h{color:var(--muted)} .phase.g{color:var(--mark)} .phase.r{color:var(--rev)}
+
+  /* swipe */
+  .swipe{display:none;position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:#000;
+    max-width:960px;margin:0 auto;user-select:none}
+  .swipe video{display:block;width:100%;aspect-ratio:16/9}
+  .swipe .topv{position:absolute;inset:0;clip-path:inset(0 50% 0 0)}
+  .swipe .topv video{height:100%}
+  .swipe .handle{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#fff;transform:translateX(-1px);cursor:ew-resize}
+  .swipe .handle::after{content:"\2194";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+    width:34px;height:34px;border-radius:50%;background:#fff;color:#111;display:flex;align-items:center;justify-content:center;font-size:17px}
+  .swipe .lbl{position:absolute;top:10px;font-size:12px;font-weight:700;padding:3px 9px;border-radius:5px;background:rgba(0,0,0,.6);z-index:2}
+  .swipe .lbl.l{left:10px} .swipe .lbl.rr{right:10px}
+  .swipe select{position:absolute;bottom:10px;left:10px;z-index:3;background:rgba(0,0,0,.65);color:var(--fg);border:1px solid var(--line);
+    border-radius:6px;padding:3px 6px;font-size:12.5px}
+  .stage.swipe-on .sbs{display:none}
+  .stage.swipe-on .swipe{display:block}
+
+  /* ---------- rollout timeline ---------- */
+  .tl{margin-top:16px;background:var(--glass);border:1px solid var(--line);border-radius:12px;padding:14px 18px 16px}
+  .tl-top{display:flex;align-items:center;gap:12px;margin-bottom:12px}
+  .play{width:38px;height:38px;border-radius:50%;border:0;background:var(--time);color:var(--on-time);cursor:pointer;font-size:14px;flex:none}
+  .ctl{border:1px solid var(--line);background:var(--panel2);border-radius:7px;padding:5px 10px;cursor:pointer;font-size:13px}
+  .ctl:hover{border-color:var(--rev)}
+  .clock{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--muted);font-size:13px}
+  .clock b{color:var(--fg);font-weight:600}
+  select.spd{background:var(--panel2);color:var(--fg);border:1px solid var(--line);border-radius:7px;padding:4px 6px;font-size:13px}
+
+  .track{position:relative;height:74px;cursor:pointer}
+  .seg{position:absolute;top:40px;height:12px}
+  .seg.hist{left:0;background:var(--hist);border-radius:6px 0 0 6px}
+  .seg.gen{right:0;background:var(--gen);border-radius:0 6px 6px 0}
+  .seg span{position:absolute;top:16px;font-size:11px;color:var(--muted);white-space:nowrap}
+  .seg.hist span{left:4px} .seg.gen span{right:4px}
+  .prog{position:absolute;top:40px;height:12px;left:0;background:var(--time);background-size:var(--full,100%) 100%;opacity:.9;
+    border-radius:6px 0 0 6px;pointer-events:none}
+  .head-pin{position:absolute;top:34px;width:2px;height:24px;background:var(--pin);transform:translateX(-1px);pointer-events:none}
+  .markpin{position:absolute;top:34px;width:3px;height:24px;background:var(--mark);transform:translateX(-1.5px);border-radius:2px}
+  .markpin b{color:var(--ytext)!important;position:absolute;top:26px;left:50%;transform:translateX(-50%);font-size:11px;color:var(--mark);white-space:nowrap}
+  .arcs{display:none}
+  .pin{position:absolute;width:18px;transform:translateX(-9px);cursor:pointer;z-index:2}
+  .pin.first,.pin.rv{top:2px;height:38px}
+  .pin::before{content:"";position:absolute;left:8px;bottom:0;width:2px;background:var(--pc)}
+  .pin.first::before{top:17px;opacity:.6} .pin.rv::before{top:17px}
+  .pin i{position:absolute;left:0;top:0;width:18px;height:18px;border-radius:50%;box-sizing:border-box;
+    font:700 10.5px/14px system-ui,sans-serif;font-style:normal;text-align:center;border:2px solid var(--pc)}
+  .pin.first i{background:var(--panel);color:var(--pc)}
+  .pin.rv i{background:var(--pc);color:#fff}
+  .pin:hover{z-index:3} .pin:hover i{transform:scale(1.15)}
+  .revs{display:flex;flex-wrap:wrap;gap:8px;margin-top:4px}
+  .rev{display:flex;align-items:center;gap:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel2);font-size:12.5px}
+  .rev span{padding:5px 10px;font-weight:600;border-right:1px solid var(--line);display:flex;align-items:center;gap:6px}
+  .rev span b{display:inline-block;width:18px;height:18px;border-radius:50%;background:var(--pc);color:#fff;font-size:11px;line-height:18px;text-align:center}
+  .rev button{border:0;background:none;padding:5px 10px;cursor:pointer;color:var(--fg)}
+  .rev button+button{border-left:1px solid var(--line)}
+  .rev button:hover{background:var(--hover)}
+  .hint{font-size:12.5px;color:var(--muted);margin-top:10px}
+
+  .legend{display:flex;flex-wrap:wrap;gap:16px;margin-top:14px;font-size:12.5px;color:var(--muted)}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+  .legend i.c{border-radius:50%}
+
+  @media (max-width:980px){.app{grid-template-columns:1fr;height:auto}aside{max-height:none}.sbs{grid-template-columns:1fr}main{overflow:visible}}
+  /* swipe: three side-by-side comparisons */
+  .stage.swipe-on .swipe{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:none;margin:0;background:none;border:0;border-radius:0;position:static}
+  .swcell{position:relative;border-radius:10px;overflow:hidden;border:1px solid var(--line);background:#000;user-select:none}
+  .swcell video{display:block;width:100%;aspect-ratio:16/9}
+  .swcell .topv{position:absolute;inset:0;clip-path:inset(0 50% 0 0)}
+  .swcell .topv video{position:absolute;inset:0;width:100%;height:100%}
+  .swcell .handle{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#fff;transform:translateX(-1px);cursor:ew-resize;z-index:3}
+  .swcell .handle::after{content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.4)}
+  .swcell .lbl{position:absolute;top:9px;font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:5px;background:rgba(0,0,0,.6);z-index:2;color:#fff}
+  .swcell .lbl.l{left:9px} .swcell .lbl.rr{right:9px}
+  .swcell .lbl.gt{color:var(--gt)} .swcell .lbl.gim{color:var(--gim)} .swcell .lbl.ours{color:var(--ours)}
+  @media (max-width:980px){.stage.swipe-on .swipe{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <div class="brand">
+      <h1>MemAnchor</h1>
+      <p>Memory-Anchored Denoising for Video World Models &mdash; interactive results on MIND.</p>
+      <a class="anon" href="./index.html" target="_top" style="text-decoration:none">&larr; Back to project page</a>
+    </div>
+    <div id="nav"></div>
+    <div class="about">
+      <button class="ctl" id="theme" style="margin-bottom:12px">Dark theme</button><br>
+      Each example shows the ground truth, GIM-World and MemAnchor, rolled out from the same history and actions, played in sync.
+      <br><br><kbd>Space</kbd> play/pause &middot; <kbd>&larr;</kbd><kbd>&rarr;</kbd> one frame &middot; <kbd>&uarr;</kbd><kbd>&darr;</kbd> previous/next example
+    </div>
+  </aside>
+
+  <main>
+    <div class="head">
+      <div>
+        <div class="kicker" id="kicker"></div>
+        <h2 id="title"></h2>
+        <p id="desc"></p>
+      </div>
+      <div class="modes" role="tablist">
+        <button class="on" data-mode="row">Row</button>
+        <button data-mode="swipe">Swipe</button>
+      </div>
+    </div>
+
+    <div class="stage" id="stage">
+      <div class="sbs" id="sbs"></div>
+      <div class="swipe" id="swipe"></div>
+    </div>
+
+    <section class="tl">
+      <div class="tl-top">
+        <button class="play" id="play" aria-label="Play">&#9654;</button>
+        <button class="ctl" id="back">&minus;1 frame</button>
+        <button class="ctl" id="fwd">+1 frame</button>
+        <button class="ctl" id="toMark">Mark time</button>
+        <select class="spd" id="speed" aria-label="Speed">
+          <option value="0.25">0.25&times;</option><option value="0.5">0.5&times;</option>
+          <option value="1" selected>1&times;</option><option value="2">2&times;</option>
+        </select>
+        <label class="ctl" style="cursor:default"><input type="checkbox" id="loop" checked> loop</label>
+        <span class="clock" id="clock"></span>
+      </div>
+      <div class="track" id="track">
+        <svg class="arcs" id="arcs" preserveAspectRatio="none"></svg>
+        <div class="seg hist" id="segH"><span>history (ground truth)</span></div>
+        <div class="seg gen" id="segG"><span>generated</span></div>
+        <div class="prog" id="prog"></div>
+        <div class="markpin" id="markpin"><b>mark time</b></div>
+        <div id="pins"></div>
+        <div class="head-pin" id="headpin"></div>
+      </div>
+      <div class="revs" id="revs"></div>
+      <div class="hint">Regions are numbered in the order they are first seen. Click a ring or a disc to jump to that moment and check whether the region is restored.</div>
+      <div class="legend">
+        <span><i style="background:var(--hist)"></i>History before the mark time</span>
+        <span><i style="background:var(--mark)"></i>Mark time: generation starts</span>
+        <span><i class="c" style="background:var(--panel);border:2px solid #e03131"></i>First seen (ring)</span>
+        <span><i class="c" style="background:#e03131"></i>Revisit (filled); same number and colour = same region</span>
+        <span><i style="background:var(--time);width:34px"></i>Time (timeline and camera path)</span>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+/* =====================================================================
+   EDIT HERE
+   EXAMPLES: one entry per example.
+     group:    id from GROUPS
+     title:    short name shown in the sidebar and header
+     desc:     one or two sentences: what to look at
+     mark:     mark time (s) in the video files
+     revisits: [{t: revisit time (s), first: time (s) the region was first seen, label: optional}]
+     files:    {gt, gim, ours} paths relative to this page
+     traj:     optional camera trajectory: a .js file that sets window.TRAJ[key] (see README / export_traj.py)
+   ===================================================================== */
+const FPS = 24;
+const GROUPS = [
+  {id:"first_full", title:"First-person \u2014 Full video"},
+  {id:"first_clip", title:"First-person \u2014 20 s clips"},
+  {id:"third_full", title:"Third-person \u2014 Full video"},
+  {id:"third_clip", title:"Third-person \u2014 20 s clips"}
+];
+const METHODS = {gt:"Ground truth", gim:"GIM-World", ours:"MemAnchor (ours)"};
+const EXAMPLES = [
+  {group:"first_full", title:"data-53", span:"full · 0:00–1:25", desc:"warehouse — MemAnchor keeps the layout; GIM-World collapses after ~40 s", mark:0, revisits:[{first:26.7, t:68.0}, {first:6.8, t:62.3}, {first:3.2, t:80.5}, {first:1.3, t:72.5}], files:{gt:"videos/data53_full_gt.mp4", gim:"videos/data53_full_gimworld.mp4", ours:"videos/data53_full_ours.mp4", cloud3d:"videos/data53_cloud3d.mp4"}, traj:{key:"data53", file:"traj/data53.js"}},
+  {group:"first_clip", title:"data-26", span:"0:50–1:10", mark:0, revisits:[], files:{gt:"videos/data26_gt.mp4", gim:"videos/data26_gimworld.mp4", ours:"videos/data26_ours.mp4"}},
+  {group:"first_clip", title:"data-27", span:"0:40–1:00", mark:0, revisits:[], files:{gt:"videos/data27_gt.mp4", gim:"videos/data27_gimworld.mp4", ours:"videos/data27_ours.mp4"}},
+  {group:"first_clip", title:"data-28", span:"0:30–0:50", mark:0, revisits:[], files:{gt:"videos/data28_gt.mp4", gim:"videos/data28_gimworld.mp4", ours:"videos/data28_ours.mp4"}},
+  {group:"first_clip", title:"data-29", span:"0:40–1:00", mark:0, revisits:[], files:{gt:"videos/data29_gt.mp4", gim:"videos/data29_gimworld.mp4", ours:"videos/data29_ours.mp4"}},
+  {group:"first_clip", title:"data-31", span:"0:41–1:01", mark:0, revisits:[], files:{gt:"videos/data31_gt.mp4", gim:"videos/data31_gimworld.mp4", ours:"videos/data31_ours.mp4"}},
+  {group:"first_clip", title:"data-32", span:"1:00–1:20", mark:0, revisits:[], files:{gt:"videos/data32_gt.mp4", gim:"videos/data32_gimworld.mp4", ours:"videos/data32_ours.mp4"}},
+  {group:"first_clip", title:"data-34", span:"1:00–1:20", mark:0, revisits:[], files:{gt:"videos/data34_gt.mp4", gim:"videos/data34_gimworld.mp4", ours:"videos/data34_ours.mp4"}},
+  {group:"first_clip", title:"data-35", span:"0:31–0:51", mark:0, revisits:[], files:{gt:"videos/data35_gt.mp4", gim:"videos/data35_gimworld.mp4", ours:"videos/data35_ours.mp4"}},
+  {group:"first_clip", title:"data-36", span:"0:15–0:35", mark:0, revisits:[], files:{gt:"videos/data36_gt.mp4", gim:"videos/data36_gimworld.mp4", ours:"videos/data36_ours.mp4"}},
+  {group:"third_full", title:"data-194", span:"0:00–2:10", desc:"third-person — two laps around the market; each landmark is revisited one lap (~63 s) later", mark:0, revisits:[{first:0.0, t:62.8}, {first:16.3, t:79.2}, {first:32.2, t:95.5}, {first:46.3, t:111.8}], files:{gt:"videos/d3_194_gt.mp4", gim:"videos/d3_194_gim.mp4", ours:"videos/d3_194_ours.mp4"}, traj:{key:"d194", file:"traj/d194.js"}},
+  {group:"third_clip", title:"data-180", span:"0:20–0:40", mark:0, revisits:[], files:{gt:"videos/d3_180_gt.mp4", gim:"videos/d3_180_gim.mp4", ours:"videos/d3_180_ours.mp4"}},
+  {group:"third_clip", title:"data-179", span:"0:14–0:34", mark:0, revisits:[], files:{gt:"videos/d3_179_gt.mp4", gim:"videos/d3_179_gim.mp4", ours:"videos/d3_179_ours.mp4"}},
+  {group:"third_clip", title:"data-177", span:"0:30–0:50", mark:0, revisits:[], files:{gt:"videos/d3_177_gt.mp4", gim:"videos/d3_177_gim.mp4", ours:"videos/d3_177_ours.mp4"}},
+  {group:"third_clip", title:"data-159", span:"0:42–1:02", mark:0, revisits:[], files:{gt:"videos/d3_159_gt.mp4", gim:"videos/d3_159_gim.mp4", ours:"videos/d3_159_ours.mp4"}}
+]
+/* ===================================================================== */
+
+const $ = s => document.querySelector(s);
+const el = (t, c, h) => { const e = document.createElement(t); if (c) e.className = c; if (h != null) e.innerHTML = h; return e; };
+let ex = null, idx = 0, V = {}, swipeV = {}, playing = false, raf = 0, mode = "row";
+
+/* ---------- sidebar ---------- */
+const nav = $("#nav"); const navItems = [];
+GROUPS.forEach(G => {
+  const items = EXAMPLES.map((e, i) => [e, i]).filter(([e]) => e.group === G.id);
+  if (!items.length) return;
+  const g = el("div", "navgrp", "<h2></h2>"); g.firstChild.textContent = G.title; nav.append(g);
+  items.forEach(([e, i]) => {
+    const b = el("button", "navitem"); b.innerHTML = "<span></span><small></small>";
+    b.firstChild.textContent = e.title; b.lastChild.textContent = e.span || e.desc || "";
+    b.onclick = () => load(i); g.append(b); navItems[i] = b;
+  });
+});
+
+/* ---------- video helpers ---------- */
+const mkVideo = src => { const v = el("video"); v.src = src; v.muted = true; v.playsInline = true; v.preload = "auto"; return v; };
+const activeVideos = () => mode !== "swipe" ? Object.values(V) : Object.values(swipeV);
+const master = () => activeVideos()[0];
+const dur = () => Math.min(...activeVideos().map(v => v.duration || Infinity));
+
+function draw(){
+  const m = master(); if (!m) return;
+  const t = m.currentTime, d = dur();
+  if (isFinite(d)) {
+    const p = 100 * t / d;
+    $("#prog").style.width = p + "%"; $("#headpin").style.left = p + "%";
+    $("#prog").style.backgroundSize = $("#track").clientWidth + "px 100%";
+    $("#clock").innerHTML = `<b>${t.toFixed(2)} s</b> &middot; frame ${Math.round(t * FPS)} / ${Math.round(d * FPS)}`;
+  }
+  const phase = t < ex.mark ? ["h", "history"] :
+    (ex.revisits.some(r => Math.abs(t - r.t) < 1.0) ? ["r", "revisit"] : ["g", "generated"]);
+  document.querySelectorAll(".phase").forEach(p => { p.className = "phase " + phase[0]; p.textContent = phase[1]; });
+  drawTraj(t);
+}
+function seek(t){
+  const d = dur(); if (isFinite(d)) t = Math.min(t, d - 0.5 / FPS); t = Math.max(0, t);
+  activeVideos().forEach(v => v.currentTime = t); draw();
+}
+function tick(){
+  const vs = activeVideos(), t = vs[0].currentTime;
+  vs.slice(1).forEach(v => { if (Math.abs(v.currentTime - t) > 1.5 / FPS) v.currentTime = t; });
+  draw(); if (playing) raf = requestAnimationFrame(tick);
+}
+function play(){
+  const vs = activeVideos(), t = vs[0].currentTime, r = parseFloat($("#speed").value);
+  vs.forEach(v => { v.playbackRate = r; v.currentTime = t; });
+  Promise.all(vs.map(v => v.play().catch(() => {}))).then(() => { playing = true; $("#play").innerHTML = "&#10073;&#10073;"; cancelAnimationFrame(raf); tick(); });
+}
+function pause(){
+  activeVideos().forEach(v => v.pause()); playing = false; $("#play").innerHTML = "&#9654;";
+  cancelAnimationFrame(raf); seek(master().currentTime);
+}
+const toggle = () => playing ? pause() : play();
+const step = k => { if (playing) pause(); seek(master().currentTime + k / FPS); };
+const jump = t => { if (playing) pause(); seek(t); };
+
+/* ---------- camera trajectory (top view) ---------- */
+const STOPS = [[0x90,0x0e,0xa2],[0xb0,0x45,0x7d],[0xdc,0x8e,0x4c],[0xf7,0xbc,0x2d]];
+function plasma(u){ u = Math.max(0, Math.min(1, u)) * (STOPS.length - 1); const i = Math.min(STOPS.length - 2, Math.floor(u)), f = u - i;
+  const c = STOPS[i].map((a, k) => Math.round(a + (STOPS[i + 1][k] - a) * f)); return `rgb(${c[0]},${c[1]},${c[2]})`; }
+let traj = null, trajCanvas = null;
+function loadTraj(spec, cb){
+  if (!spec) return cb(null);
+  window.TRAJ = window.TRAJ || {};
+  if (window.TRAJ[spec.key]) return cb(window.TRAJ[spec.key]);
+  const sc = document.createElement("script"); sc.src = spec.file;
+  sc.onload = () => cb(window.TRAJ[spec.key] || null); sc.onerror = () => cb(null); document.head.append(sc);
+}
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function drawTraj(t){
+  const cv = trajCanvas; if (!cv) return;
+  const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
+  if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  if (!traj) { c.fillStyle = css("--muted"); c.font = "13px sans-serif"; c.textAlign = "center";
+    c.fillText("no trajectory file", W / 2, H / 2); return; }
+  const P = traj.xzyaw, fps = traj.fps || FPS, N = P.length;
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  P.forEach(([x, z]) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); });
+  const pad = 22, padT = 44, sc = Math.min((W - 2 * pad) / Math.max(1e-6, x1 - x0), (H - pad - padT) / Math.max(1e-6, z1 - z0));
+  const ox = (W - sc * (x1 + x0)) / 2, oz = (H + padT - pad + sc * (z1 + z0)) / 2;
+  const X = x => ox + sc * x, Y = z => oz - sc * z;
+  const fi = tt => Math.max(0, Math.min(N - 1, Math.round(tt * fps)));
+  const cur = fi(t), markI = fi(ex.mark);
+  // path, colored by time; future part faded; history part dashed
+  c.lineCap = "round";
+  for (let i = 1; i <= cur; i++) {
+    c.strokeStyle = plasma(i / (N - 1)); c.globalAlpha = 1;
+    c.lineWidth = i <= markI ? 2 : 3; c.setLineDash(i <= markI ? [4, 4] : []);
+    c.beginPath(); c.moveTo(X(P[i - 1][0]), Y(P[i - 1][1])); c.lineTo(X(P[i][0]), Y(P[i][1])); c.stroke();
+  }
+  c.setLineDash([]); c.globalAlpha = 1;
+  const BG = css("--canvas"), REV = css("--rev"), PIN = css("--pin");
+  const dot = (i, r, fill, stroke) => { c.beginPath(); c.arc(X(P[i][0]), Y(P[i][1]), r, 0, 2 * Math.PI);
+    if (fill) { c.fillStyle = fill; c.fill(); } if (stroke) { c.strokeStyle = stroke; c.lineWidth = 2; c.stroke(); } };
+  // revisit pairs: numbered ring at the first pass; it fills in once the region is revisited
+  ex.revisits.forEach(r => {
+    if (r.first == null) return; const a = fi(r.first), b = fi(r.t);
+    if (a > cur) return;
+    const done = b <= cur, qx = X(P[a][0]), qy = Y(P[a][1]);
+    c.globalAlpha = 1; c.setLineDash([]);
+    c.beginPath(); c.arc(qx, qy, 10, 0, 2 * Math.PI); c.fillStyle = done ? r.col : BG; c.fill();
+    c.strokeStyle = r.col; c.lineWidth = 2.5; c.stroke();
+    c.fillStyle = done ? "#fff" : r.col; c.font = "bold 11px sans-serif"; c.textAlign = "center"; c.textBaseline = "middle";
+    c.fillText(String(r.n), qx, qy + 0.5);
+  });
+  dot(0, 5, "#009E73", BG); if (cur >= N - 1) dot(N - 1, 5, "#e5484d", BG);
+  // mark time tick
+  if (markI <= cur) dot(markI, 4, "#f7bc2d", BG);
+  // camera: field-of-view wedge in the viewing direction
+  const [cx, cz, yaw] = P[cur], px = X(cx), py = Y(cz), dx = Math.sin(yaw), dz = Math.cos(yaw);
+  const ang = Math.atan2(-dz, dx), fov = Math.PI / 3, L = 30;
+  const g = c.createRadialGradient(px, py, 0, px, py, L); const dark = document.documentElement.dataset.theme === "dark", wc = dark ? "255,255,255" : "36,21,47";
+  g.addColorStop(0, `rgba(${wc},.42)`); g.addColorStop(1, `rgba(${wc},0)`);
+  c.fillStyle = g; c.beginPath(); c.moveTo(px, py); c.arc(px, py, L, ang - fov / 2, ang + fov / 2); c.closePath(); c.fill();
+  c.strokeStyle = `rgba(${wc},.7)`; c.lineWidth = 1;
+  c.beginPath(); c.moveTo(px, py); c.lineTo(px + L * Math.cos(ang - fov / 2), py + L * Math.sin(ang - fov / 2)); c.stroke();
+  c.beginPath(); c.moveTo(px, py); c.lineTo(px + L * Math.cos(ang + fov / 2), py + L * Math.sin(ang + fov / 2)); c.stroke();
+  dot(cur, 5.5, plasma(cur / (N - 1)), PIN === "#ffffff" ? "#fff" : BG);
+}
+
+/* ---------- revisit pairs: sorted by revisit time, one colour per pair ---------- */
+const PAIR = ["#e03131", "#1c7ed6", "#2f9e44", "#f08c00", "#0ca678", "#d6336c"];
+EXAMPLES.forEach(e => {
+  (e.revisits || []).sort((a, b) => (a.first ?? a.t) - (b.first ?? b.t));
+  e.revisits.forEach((r, i) => { r.n = i + 1; r.col = PAIR[i % PAIR.length]; });
+});
+
+/* ---------- timeline ---------- */
+function buildTimeline(){
+  const d = dur(); if (!isFinite(d)) return;
+  const x = t => 100 * t / d;
+  $("#segH").style.width = x(ex.mark) + "%";
+  $("#segG").style.left = x(ex.mark) + "%";
+  $("#markpin").style.left = x(ex.mark) + "%";
+  $("#markpin").style.display = "";
+  $("#segH").style.display = ex.mark > 0.001 ? "" : "none";
+  { const mb = $("#markpin b"); if (mb) { const edge = x(ex.mark) < 10; mb.style.left = edge ? "0" : "50%"; mb.style.transform = edge ? "none" : "translateX(-50%)"; } }
+  const pins = $("#pins"); pins.innerHTML = "";
+  const svg = $("#arcs"); svg.setAttribute("viewBox", "0 0 1000 42"); svg.innerHTML = "";
+  ex.revisits.forEach(r => {
+    [["first", r.first, "First seen"], ["rv", r.t, "Revisit"]].forEach(([cls, t, tip]) => {
+      if (t == null) return;
+      const p = el("div", "pin " + cls, "<i>" + r.n + "</i>"); p.style.left = x(t) + "%"; p.style.setProperty("--pc", r.col);
+      p.title = tip + " " + r.n + " (" + t.toFixed(1) + " s)";
+      p.onclick = e => { e.stopPropagation(); jump(t); }; pins.append(p);
+    });
+  });
+  const revs = $("#revs"); revs.innerHTML = "";
+  ex.revisits.forEach(r => {
+    const c = el("div", "rev"); c.style.setProperty("--pc", r.col);
+    const s = el("span", "", "<b>" + r.n + "</b>Region " + r.n); c.append(s);
+    if (r.first != null) { const b = el("button"); b.textContent = "First seen " + r.first.toFixed(1) + " s"; b.onclick = () => jump(r.first); c.append(b); }
+    const b2 = el("button"); b2.textContent = "Revisit " + r.t.toFixed(1) + " s"; b2.onclick = () => jump(r.t); c.append(b2);
+    revs.append(c);
+  });
+  draw();
+}
+$("#track").addEventListener("click", e => {
+  const r = $("#track").getBoundingClientRect(); jump((e.clientX - r.left) / r.width * dur());
+});
+
+/* ---------- swipe: three side-by-side comparisons ---------- */
+const SWPAIRS = [["ours","gt"], ["ours","gim"], ["gim","gt"]];
+function buildSwipe(){
+  const t = master() ? master().currentTime : 0;
+  Object.values(swipeV).forEach(v => { v.pause(); v.remove(); });
+  swipeV = {}; const cont = $("#swipe"); cont.innerHTML = "";
+  SWPAIRS.forEach(([a, b], ci) => {
+    const cell = el("div", "swcell");
+    const bot = el("div", "botv"), top = el("div", "topv"), h = el("div", "handle");
+    const va = mkVideo(ex.files[a]), vb = mkVideo(ex.files[b]);
+    top.append(va); bot.append(vb);
+    const la = el("span", "lbl l " + a), lb = el("span", "lbl rr " + b);
+    la.textContent = METHODS[a]; lb.textContent = METHODS[b];
+    cell.append(bot, top, h, la, lb); cont.append(cell);
+    swipeV["c" + ci + "a"] = va; swipeV["c" + ci + "b"] = vb;
+    va.addEventListener("click", toggle); vb.addEventListener("click", toggle);
+    va.addEventListener("loadedmetadata", () => { va.currentTime = t; vb.currentTime = t; });
+    let drag = false;
+    const set = cx => { const r = cell.getBoundingClientRect(); const pp = Math.max(0, Math.min(1, (cx - r.left) / r.width)) * 100;
+      top.style.clipPath = `inset(0 ${100 - pp}% 0 0)`; h.style.left = pp + "%"; };
+    h.addEventListener("pointerdown", e => { drag = true; h.setPointerCapture(e.pointerId); });
+    h.addEventListener("pointermove", e => drag && set(e.clientX));
+    h.addEventListener("pointerup", () => { drag = false; });
+  });
+  const first = Object.values(swipeV)[0]; if (first) first.addEventListener("ended", onEnded);
+}
+document.querySelectorAll(".modes button").forEach(b => b.onclick = () => {
+  if (b.dataset.mode === mode) return;
+  const t = master() ? master().currentTime : 0, was = playing; if (playing) pause();
+  mode = b.dataset.mode;
+  document.querySelectorAll(".modes button").forEach(x => x.classList.toggle("on", x === b));
+  $("#stage").classList.toggle("swipe-on", mode === "swipe");
+  $("#stage").classList.toggle("row", mode === "row");
+  if (mode === "swipe") buildSwipe();
+  setTimeout(() => { seek(t); drawTraj(t); if (was) play(); }, 150);
+});
+
+/* ---------- load example ---------- */
+function onEnded(){ if ($("#loop").checked && playing) { seek(0); play(); } else pause(); }
+function load(i){
+  if (playing) pause();
+  idx = i; ex = EXAMPLES[i];
+  navItems.forEach((b, j) => b && b.classList.toggle("on", j === i));
+  const G = GROUPS.find(g => g.id === ex.group);
+  $("#kicker").textContent = (G ? G.title : "") + " · Example " + String(i + 1).padStart(2, "0");
+  $("#title").textContent = ex.title; $("#desc").textContent = (ex.span || "") + (ex.span && ex.desc ? " · " : "") + (ex.desc || "");
+  const sbs = $("#sbs"); sbs.innerHTML = ""; V = {};
+  sbs.classList.toggle("n3", !ex.traj);
+  ["gt", "gim", "ours"].forEach(k => {
+    const tile = el("div", "tile" + (k === "ours" ? " ours" : ""));
+    const v = mkVideo(ex.files[k]); v.addEventListener("click", toggle);
+    const l = el("span", "lbl " + k); l.textContent = METHODS[k];
+    tile.append(v, l, el("span", "phase h", "history")); sbs.append(tile); V[k] = v;
+  });
+  traj = null; trajCanvas = null;
+  if (ex.traj) {
+    const tt = el("div", "tile traj"); trajCanvas = el("canvas"); const tl = el("span", "lbl traj"); tl.textContent = "Camera path (top view)";
+    tt.append(trajCanvas, tl); sbs.append(tt);
+    loadTraj(ex.traj, d => { if (EXAMPLES[idx] === ex) { traj = d; drawTraj(master() ? master().currentTime : 0); } });
+  }
+  if (ex.files.cloud3d) {
+    const t3 = el("div", "tile cloud3d"); const v3 = mkVideo(ex.files.cloud3d); v3.addEventListener("click", toggle);
+    const l3 = el("span", "lbl cloud3d"); l3.textContent = "3D reconstruction + camera path";
+    t3.append(v3, l3); sbs.append(t3); V.cloud3d = v3;
+  }
+  V.gt.addEventListener("ended", onEnded);
+  let ready = 0; const nV = Object.values(V).length;
+  Object.values(V).forEach(v => v.addEventListener("loadedmetadata", () => { if (++ready === nV) buildTimeline(); }));
+  if (mode === "swipe") buildSwipe();
+  history.replaceState(null, "", "#ex" + (i + 1));
+}
+
+/* ---------- theme ---------- */
+$("#theme").onclick = () => {
+  const d = document.documentElement.dataset.theme === "dark";
+  document.documentElement.dataset.theme = d ? "light" : "dark";
+  $("#theme").textContent = d ? "Dark theme" : "Light theme"; drawTraj(master() ? master().currentTime : 0);
+};
+
+/* ---------- controls ---------- */
+$("#play").onclick = toggle;
+$("#back").onclick = () => step(-1);
+$("#fwd").onclick = () => step(1);
+$("#toMark").onclick = () => jump(ex.mark);
+$("#speed").onchange = e => activeVideos().forEach(v => v.playbackRate = parseFloat(e.target.value));
+document.addEventListener("keydown", e => {
+  if (["INPUT","SELECT","TEXTAREA"].includes(e.target.tagName)) return;
+  if (e.code === "Space") { e.preventDefault(); toggle(); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); step(1); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); step(-1); }
+  else if (e.key === "ArrowDown") { e.preventDefault(); load(Math.min(EXAMPLES.length - 1, idx + 1)); }
+  else if (e.key === "ArrowUp") { e.preventDefault(); load(Math.max(0, idx - 1)); }
+});
+window.addEventListener("resize", () => ex && buildTimeline());
+$("#stage").classList.add("row");
+const h = parseInt((location.hash.match(/ex(\d+)/) || [])[1], 10);
+load(h >= 1 && h <= EXAMPLES.length ? h - 1 : 0);
+</script>
+</body>
+</html>
