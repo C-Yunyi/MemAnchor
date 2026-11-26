@@ -60,6 +60,18 @@
   figcaption{font-size:14px;color:var(--muted);margin-top:10px;line-height:1.55}
   .tldr{background:var(--panel);border:1px solid var(--line);border-left:5px solid var(--y);border-radius:12px;padding:16px 20px;margin:26px 0 0;font-size:17px}
   .tldr b{color:var(--ytext)}
+  .heroSwipe{position:relative;margin-top:30px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#000;user-select:none;touch-action:none;cursor:ew-resize}
+  .heroSwipe video{display:block;width:100%;aspect-ratio:624/360;object-fit:cover}
+  .hvTop{position:absolute;inset:0;clip-path:inset(0 50% 0 0)}
+  .hvTop video{position:absolute;inset:0;width:100%;height:100%}
+  .hvHandle{position:absolute;top:0;bottom:0;left:50%;width:2px;background:#fff;transform:translateX(-1px);pointer-events:none;box-shadow:0 0 8px rgba(0,0,0,.35)}
+  .hvHandle::after{content:"\2194";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:38px;height:38px;border-radius:50%;background:#fff;color:#111;display:flex;align-items:center;justify-content:center;font-size:18px;box-shadow:0 1px 6px rgba(0,0,0,.4)}
+  .hvLbl{position:absolute;top:10px;font-size:12.5px;font-weight:700;padding:3px 9px;border-radius:5px;background:rgba(0,0,0,.6);pointer-events:none}
+  .hvLbl.l{left:12px;color:var(--y)} .hvLbl.r{right:12px;color:#ff9db0}
+  .hvBar{position:absolute;left:10px;right:10px;bottom:10px;display:flex;align-items:center;gap:8px;cursor:default}
+  .hvBar button,.hvBar select{background:rgba(0,0,0,.62);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:7px;padding:4px 9px;font:inherit;font-size:12.5px;cursor:pointer}
+  .hvHint{margin-left:auto;font-size:12px;color:#fff;background:rgba(0,0,0,.5);padding:3px 8px;border-radius:5px}
+  @media (max-width:600px){.hvHint{display:none}}
   .heroVideo{margin-top:30px;border-radius:14px;overflow:hidden;border:1px solid var(--line);background:#000;position:relative}
   .heroVideo video{display:block;width:100%}
   .heroVideo .tag{position:absolute;left:12px;top:10px;font-size:12px;font-weight:700;color:var(--y);background:rgba(0,0,0,.6);padding:3px 9px;border-radius:5px}
@@ -164,9 +176,20 @@
     <a class="btn ghost" href="#bibtex">BibTeX</a>
   </div>
 
-  <div class="heroVideo">
-    <video src="videos/data36_ours.mp4" autoplay muted loop playsinline preload="metadata"></video>
-    <span class="tag">MemAnchor &middot; first-person rollout on MIND (data-36)</span>
+  <div class="heroSwipe" id="heroSwipe">
+    <video id="hvB" src="videos/data36_gimworld.mp4" muted loop playsinline preload="auto"></video>
+    <div class="hvTop" id="hvTopWrap"><video id="hvA" src="videos/data36_ours.mp4" muted loop playsinline preload="auto"></video></div>
+    <div class="hvHandle" id="hvHandle"></div>
+    <span class="hvLbl l">MemAnchor (ours)</span>
+    <span class="hvLbl r" id="hvRLbl">GIM-World</span>
+    <div class="hvBar">
+      <button id="hvPlay" aria-label="Pause">&#10073;&#10073;</button>
+      <select id="hvCmp" aria-label="Compare against">
+        <option value="gimworld">vs. GIM-World</option>
+        <option value="gt">vs. Ground truth</option>
+      </select>
+      <span class="hvHint">Drag to compare &middot; first-person MIND, data-36</span>
+    </div>
   </div>
 
   <div class="tldr"><b>TL;DR</b> &mdash; Retrieving the right memory is not enough: in-context history can be attended to, but it does not constrain what is generated. MemAnchor reprojects history into the target view and <b>anchors the latent being denoised</b> to it during the early, layout-forming steps, so revisited places come back the way they were &mdash; with no architectural changes and no extra tokens.</div>
@@ -320,6 +343,26 @@ function showStrips(v){strips.innerHTML='';for(let i=1;i<=5;i++){const d=documen
   const im=document.createElement('img');im.loading='lazy';im.src=`static/img/qual/${v}_${i}.jpg`;im.alt=`${v}-person revisit example ${i}: ground truth, GIM-World, MemAnchor`;d.append(im);strips.append(d);}}
 document.querySelectorAll('#qtabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#qtabs button').forEach(x=>x.classList.toggle('on',x===b));showStrips(b.dataset.v);});
 showStrips('first');
+
+
+/* hero swipe */
+(()=>{const box=document.getElementById('heroSwipe'),A=document.getElementById('hvA'),B=document.getElementById('hvB'),
+  top=document.getElementById('hvTopWrap'),h=document.getElementById('hvHandle'),pb=document.getElementById('hvPlay'),
+  cmp=document.getElementById('hvCmp'),rl=document.getElementById('hvRLbl');let playing=true,drag=false;
+  const set=x=>{const r=box.getBoundingClientRect(),p=Math.max(0,Math.min(1,(x-r.left)/r.width))*100;top.style.clipPath=`inset(0 ${100-p}% 0 0)`;h.style.left=p+'%';};
+  const inBar=e=>e.target.closest('.hvBar');
+  box.addEventListener('pointerdown',e=>{if(inBar(e))return;drag=true;box.setPointerCapture(e.pointerId);set(e.clientX);});
+  box.addEventListener('pointermove',e=>{if(drag)set(e.clientX);});
+  box.addEventListener('pointerup',()=>drag=false);box.addEventListener('pointercancel',()=>drag=false);
+  const play=()=>{B.currentTime=A.currentTime;Promise.all([A.play(),B.play()].map(p=>p.catch(()=>{})));playing=true;pb.innerHTML='&#10073;&#10073;';pb.setAttribute('aria-label','Pause');};
+  const pause=()=>{A.pause();B.pause();B.currentTime=A.currentTime;playing=false;pb.innerHTML='&#9654;';pb.setAttribute('aria-label','Play');};
+  pb.onclick=()=>playing?pause():play();
+  cmp.onchange=()=>{const t=A.currentTime;B.src='videos/data36_'+cmp.value+'.mp4';rl.textContent=cmp.value==='gt'?'Ground truth':'GIM-World';
+    rl.style.color=cmp.value==='gt'?'#e9e3f5':'#ff9db0';B.load();B.addEventListener('canplay',()=>{B.currentTime=A.currentTime;if(playing)B.play().catch(()=>{});},{once:true});};
+  A.addEventListener('seeked',()=>{B.currentTime=A.currentTime;});
+  (function sync(){if(playing&&B.readyState>=2&&!B.seeking&&Math.abs(B.currentTime-A.currentTime)>0.08){B.currentTime=A.currentTime;if(B.paused)B.play().catch(()=>{});}requestAnimationFrame(sync);})();
+  let ready=0;[A,B].forEach(v=>v.addEventListener('canplay',()=>{if(++ready===2&&playing)play();},{once:true}));
+})();
 
 /* annealed schedule */
 const STOPS=[[0x90,0x0e,0xa2],[0xb0,0x45,0x7d],[0xdc,0x8e,0x4c],[0xf7,0xbc,0x2d]];
